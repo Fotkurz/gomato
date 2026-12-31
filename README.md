@@ -1,6 +1,12 @@
-# gomato
+# Gomato
 
 A minimalist terminal task manager and Pomodoro focus timer built in Go with [Bubble Tea](https://github.com/charmbracelet/bubbletea), [Lip Gloss](https://github.com/charmbracelet/lipgloss), and [Bubbles](https://github.com/charmbracelet/bubbles).
+
+Made for my own use, making it public in case anyone else needs something like this.
+
+<div align="center">
+  <img width="240" height="240" alt="gomato" src="https://github.com/user-attachments/assets/fb2b55bf-8388-4251-b8e6-a004b495df4f" />
+</div>
 
 ## Features
 
