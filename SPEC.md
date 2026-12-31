@@ -18,6 +18,9 @@
 | `t` | Set or clear the selected task's time span (e.g. `25m`, `09:00-10:00`) |
 | `m` | Move task (promote Inbox → Today if `< 3` active, or demote Today → Inbox) |
 | `Space` | Mark selected task Done (frees Today slot, retained in `tasks.json`) |
+| `p` | Start / pause Pomodoro timer for selected `TODAY` task |
+| `r` | Reset current timer session |
+| `b` | Toggle between Focus (25m) and Break (5m) mode |
 | `Tab` | Switch active pane (`TODAY` / `INBOX`) |
 | `q` | Quit |
 

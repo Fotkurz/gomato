@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 )
@@ -25,6 +26,14 @@ var (
 	selectedItemStyle = lipgloss.NewStyle().
 				Bold(true).
 				Foreground(lipgloss.Color("229"))
+
+	runningTaskStyle = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(lipgloss.Color("42"))
+
+	timerBarStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("81"))
 
 	mutedStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("241"))
@@ -62,7 +71,7 @@ func (m Model) View() string {
 		sections = append(sections, statusStyle.Render(m.StatusMsg))
 	}
 
-	help := "i: capture  e: edit  t: time span  m: move  space: done  tab: pane  c: collapse  q: quit"
+	help := "i: capture  e: edit  t: span  m: move  space: done  p: timer  r: reset  b: break  tab: pane  c: collapse  q: quit"
 	if m.Mode != modeNone {
 		help = "enter: save  esc: cancel"
 	}
@@ -98,13 +107,23 @@ func (m Model) renderTodayPane(width int) string {
 	today := m.TodayTasks()
 	var lines []string
 	lines = append(lines, titleStyle.Render(fmt.Sprintf("TODAY'S FOCUS (%d/%d)", len(today), MaxTodayTasks)))
+	lines = append(lines, timerBarStyle.Render(m.renderTimerBar()))
 
 	for slot := 0; slot < MaxTodayTasks; slot++ {
 		if slot < len(today) {
-			label := formatTaskLabel(fmt.Sprintf("%d. %s", slot+1, today[slot].Title), today[slot].TimeSpan)
-			if m.ActivePane == PaneToday && slot == m.TodayCursor {
+			task := today[slot]
+			label := formatTaskLabel(fmt.Sprintf("%d. %s", slot+1, task.Title), task.TimeSpan, task.CompletedPomos)
+			isRunning := m.timerActive && m.timerMode == timerModeFocus && task.ID == m.activeTaskID
+			isSelected := m.ActivePane == PaneToday && slot == m.TodayCursor
+
+			switch {
+			case isRunning && isSelected:
+				lines = append(lines, runningTaskStyle.Render("> "+label+" ▶"))
+			case isRunning:
+				lines = append(lines, runningTaskStyle.Render("  "+label+" ▶"))
+			case isSelected:
 				lines = append(lines, selectedItemStyle.Render("> "+label))
-			} else {
+			default:
 				lines = append(lines, "  "+label)
 			}
 		} else {
@@ -119,6 +138,35 @@ func (m Model) renderTodayPane(width int) string {
 	return style.Width(width).Render(strings.Join(lines, "\n"))
 }
 
+func (m Model) renderTimerBar() string {
+	mode := m.timerMode
+	if mode == "" {
+		mode = timerModeFocus
+	}
+	clock := formatTimerDuration(m.focusTimer.Timeout)
+
+	detail := "Paused"
+	if m.timerActive {
+		detail = "Running"
+	}
+	if mode == timerModeFocus && m.activeTaskID != "" {
+		if idx := m.findTaskIndex(m.activeTaskID); idx != -1 {
+			detail = m.Tasks[idx].Title
+		}
+	}
+	return fmt.Sprintf("[%s] %s • %s", mode, clock, detail)
+}
+
+func formatTimerDuration(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	totalSeconds := int(d.Round(time.Second).Seconds())
+	mins := totalSeconds / 60
+	secs := totalSeconds % 60
+	return fmt.Sprintf("%02d:%02d", mins, secs)
+}
+
 func (m Model) renderInboxPane(width int) string {
 	inbox := m.InboxTasks()
 	var lines []string
@@ -130,7 +178,7 @@ func (m Model) renderInboxPane(width int) string {
 		lines = append(lines, mutedStyle.Render("(empty — press i to capture)"))
 	} else {
 		for idx, task := range inbox {
-			label := formatTaskLabel(task.Title, task.TimeSpan)
+			label := formatTaskLabel(task.Title, task.TimeSpan, task.CompletedPomos)
 			if m.ActivePane == PaneInbox && idx == m.InboxCursor {
 				lines = append(lines, selectedItemStyle.Render("> "+label))
 			} else {
@@ -146,9 +194,16 @@ func (m Model) renderInboxPane(width int) string {
 	return style.Width(width).Render(strings.Join(lines, "\n"))
 }
 
-func formatTaskLabel(title, timeSpan string) string {
-	if timeSpan == "" {
+func formatTaskLabel(title, timeSpan string, pomos int) string {
+	var suffix []string
+	if timeSpan != "" {
+		suffix = append(suffix, fmt.Sprintf("[%s]", timeSpan))
+	}
+	if pomos > 0 {
+		suffix = append(suffix, fmt.Sprintf("🍅×%d", pomos))
+	}
+	if len(suffix) == 0 {
 		return title
 	}
-	return fmt.Sprintf("%s [%s]", title, timeSpan)
+	return title + " " + strings.Join(suffix, " ")
 }
