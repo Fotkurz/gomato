@@ -23,9 +23,10 @@ var idSeq atomic.Int64
 type Status string
 
 const (
-	StatusInbox Status = "inbox"
-	StatusToday Status = "today"
-	StatusDone  Status = "done"
+	StatusInbox   Status = "inbox"
+	StatusToday   Status = "today"
+	StatusDone    Status = "done"
+	StatusDropped Status = "dropped"
 )
 
 // Task represents a single todo item persisted in tasks.json.
@@ -35,6 +36,7 @@ type Task struct {
 	TimeSpan       string     `json:"time_span,omitempty"`
 	Status         Status     `json:"status"`
 	CompletedPomos int        `json:"completed_pomos"`
+	RolloverCount  int        `json:"rollover_count"`
 	CreatedAt      time.Time  `json:"created_at"`
 	CompletedAt    *time.Time `json:"completed_at,omitempty"`
 }
@@ -52,6 +54,17 @@ func (m Model) InboxTasks() []Task {
 // DoneTasks returns all completed tasks retained for review.
 func (m Model) DoneTasks() []Task {
 	return m.tasksByStatus(StatusDone)
+}
+
+// ArchivedTasks returns all done and dropped tasks for review.
+func (m Model) ArchivedTasks() []Task {
+	var out []Task
+	for _, t := range m.Tasks {
+		if t.Status == StatusDone || t.Status == StatusDropped {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (m Model) tasksByStatus(status Status) []Task {
@@ -100,7 +113,14 @@ func (m *Model) UpdateTask(id, title, timeSpan string) error {
 	return m.save()
 }
 
-// PromoteToToday moves a task into TODAY if fewer than MaxTodayTasks are active.
+func (m Model) maxTodayTasks() int {
+	if m.Config.MaxTodayTasks > 0 {
+		return m.Config.MaxTodayTasks
+	}
+	return MaxTodayTasks
+}
+
+// PromoteToToday moves a task into TODAY if fewer than maxTodayTasks are active.
 func (m *Model) PromoteToToday(id string) error {
 	idx := m.findTaskIndex(id)
 	if idx == -1 {
@@ -109,7 +129,7 @@ func (m *Model) PromoteToToday(id string) error {
 	if m.Tasks[idx].Status == StatusToday {
 		return nil
 	}
-	if len(m.TodayTasks()) >= MaxTodayTasks {
+	if len(m.TodayTasks()) >= m.maxTodayTasks() {
 		return ErrTodayFull
 	}
 
@@ -185,7 +205,10 @@ func (m Model) save() error {
 	if m.StoragePath == "" {
 		return nil
 	}
-	return SaveTasks(m.StoragePath, m.Tasks)
+	return SaveStore(m.StoragePath, StoreData{
+		LastOpenedDate: m.LastOpenedDate,
+		Tasks:          m.Tasks,
+	})
 }
 
 func nextTaskID() string {

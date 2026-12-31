@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/timer"
 )
@@ -13,7 +15,7 @@ const (
 	PaneInbox
 )
 
-// inputMode tracks which text-input prompt, if any, is currently active.
+// inputMode tracks which text-input prompt or modal, if any, is currently active.
 type inputMode int
 
 const (
@@ -21,11 +23,16 @@ const (
 	modeAdd
 	modeEditTitle
 	modeEditSpan
+	modeMorningRitual
+	modeSettings
+	modeCommand
+	modeArchive
 )
 
 // Model holds the application state for gomato.
 type Model struct {
 	Tasks          []Task
+	LastOpenedDate string
 	ActivePane     Pane
 	TodayCursor    int
 	InboxCursor    int
@@ -37,19 +44,47 @@ type Model struct {
 	Width          int
 	Height         int
 	StoragePath    string
+	ConfigPath     string
+	Config         Config
 
 	focusTimer   timer.Model
 	timerActive  bool
 	timerMode    string
 	activeTaskID string
+
+	ritualQueue      []string
+	ritualSwapping   bool
+	ritualSwapCursor int
+	settingsCursor   int
+	paletteCursor    int
+	archiveCursor    int
+	alertedTasks     map[string]bool
+	todayOverride    string
 }
 
 // NewModel initializes a Model and loads persisted tasks from storagePath.
 func NewModel(storagePath string) (Model, error) {
-	if storagePath == "" {
-		storagePath = DefaultStoragePath
+	return newModelWithOptions(storagePath, DefaultConfigPath, "")
+}
+
+func newModelWithDate(storagePath, today string) (Model, error) {
+	return newModelWithOptions(storagePath, "", today)
+}
+
+func newModelWithOptions(storagePath, configPath, today string) (Model, error) {
+	cfg := DefaultConfig()
+	if configPath != "" {
+		loadedCfg, err := LoadConfig(configPath)
+		if err != nil {
+			return Model{}, err
+		}
+		cfg = loadedCfg
 	}
-	tasks, err := LoadTasks(storagePath)
+
+	if storagePath == "" {
+		storagePath = cfg.StoragePath
+	}
+	store, err := LoadStore(storagePath)
 	if err != nil {
 		return Model{}, err
 	}
@@ -59,12 +94,28 @@ func NewModel(storagePath string) (Model, error) {
 	ti.CharLimit = 120
 	ti.Width = 48
 
-	return Model{
-		Tasks:       tasks,
-		ActivePane:  PaneToday,
-		Input:       ti,
-		StoragePath: storagePath,
-		focusTimer:  timer.New(focusDuration),
-		timerMode:   timerModeFocus,
-	}, nil
+	m := Model{
+		Tasks:          store.Tasks,
+		LastOpenedDate: store.LastOpenedDate,
+		ActivePane:     PaneToday,
+		Input:          ti,
+		StoragePath:    storagePath,
+		ConfigPath:     configPath,
+		Config:         cfg,
+		focusTimer:     timer.New(cfg.FocusDuration()),
+		timerMode:      timerModeFocus,
+		alertedTasks:   make(map[string]bool),
+		todayOverride:  today,
+	}
+	if err := m.initMorningRitual(); err != nil {
+		return Model{}, err
+	}
+	return m, nil
+}
+
+func (m Model) currentDate() string {
+	if m.todayOverride != "" {
+		return m.todayOverride
+	}
+	return time.Now().Format("2006-01-02")
 }

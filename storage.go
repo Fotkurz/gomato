@@ -11,38 +11,56 @@ import (
 // DefaultStoragePath is the default JSON file used for task persistence.
 const DefaultStoragePath = "tasks.json"
 
-// LoadTasks reads tasks from the given JSON file path.
-// If the file does not exist or is empty, an empty slice is returned without error.
-func LoadTasks(path string) ([]Task, error) {
+// StoreData represents the persisted tasks.json payload.
+type StoreData struct {
+	LastOpenedDate string `json:"last_opened_date,omitempty"`
+	Tasks          []Task `json:"tasks"`
+}
+
+// LoadStore reads StoreData from path, supporting legacy v0.1/v0.2 array-only files.
+func LoadStore(path string) (StoreData, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return []Task{}, nil
+			return StoreData{Tasks: []Task{}}, nil
 		}
-		return nil, err
+		return StoreData{}, err
 	}
 
-	if len(bytes.TrimSpace(data)) == 0 {
-		return []Task{}, nil
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		return StoreData{Tasks: []Task{}}, nil
 	}
 
-	var tasks []Task
-	if err := json.Unmarshal(data, &tasks); err != nil {
-		return nil, err
+	// Backwards-compatibility: legacy tasks.json was a top-level JSON array.
+	if trimmed[0] == '[' {
+		var tasks []Task
+		if err := json.Unmarshal(trimmed, &tasks); err != nil {
+			return StoreData{}, err
+		}
+		if tasks == nil {
+			tasks = []Task{}
+		}
+		return StoreData{Tasks: tasks}, nil
 	}
-	if tasks == nil {
-		tasks = []Task{}
+
+	var store StoreData
+	if err := json.Unmarshal(trimmed, &store); err != nil {
+		return StoreData{}, err
 	}
-	return tasks, nil
+	if store.Tasks == nil {
+		store.Tasks = []Task{}
+	}
+	return store, nil
 }
 
-// SaveTasks writes tasks to the given path as formatted JSON using an atomic rename.
-func SaveTasks(path string, tasks []Task) error {
-	if tasks == nil {
-		tasks = []Task{}
+// SaveStore writes StoreData to path as formatted JSON using an atomic rename.
+func SaveStore(path string, store StoreData) error {
+	if store.Tasks == nil {
+		store.Tasks = []Task{}
 	}
 
-	data, err := json.MarshalIndent(tasks, "", "  ")
+	data, err := json.MarshalIndent(store, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -74,4 +92,18 @@ func SaveTasks(path string, tasks []Task) error {
 
 	cleanup = false
 	return nil
+}
+
+// LoadTasks reads tasks from the given JSON file path.
+func LoadTasks(path string) ([]Task, error) {
+	store, err := LoadStore(path)
+	if err != nil {
+		return nil, err
+	}
+	return store.Tasks, nil
+}
+
+// SaveTasks writes tasks to the given path as formatted JSON.
+func SaveTasks(path string, tasks []Task) error {
+	return SaveStore(path, StoreData{Tasks: tasks})
 }

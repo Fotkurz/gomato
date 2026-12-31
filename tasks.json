@@ -1,33 +1,51 @@
-[
-  {
-    "id": "1798751453003443161-1",
-    "title": "implement",
-    "time_span": "25m",
-    "status": "done",
-    "completed_pomos": 0,
-    "created_at": "2026-12-31T21:10:53.003446617Z",
-    "completed_at": "2026-12-31T21:20:26.235705361Z"
-  },
-  {
-    "id": "1798751498380497169-2",
-    "title": "new task",
-    "status": "done",
-    "completed_pomos": 0,
-    "created_at": "2026-12-31T21:11:38.380501998Z",
-    "completed_at": "2026-12-31T21:20:28.333559333Z"
-  },
-  {
-    "id": "1798751530048570181-3",
-    "title": "geaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "status": "today",
-    "completed_pomos": 0,
-    "created_at": "2026-12-31T21:12:10.048575791Z"
-  },
-  {
-    "id": "1798751545688638791-4",
-    "title": "aegagae",
-    "status": "today",
-    "completed_pomos": 0,
-    "created_at": "2026-12-31T21:12:25.688643279Z"
-  }
-]
+{
+  "last_opened_date": "2026-12-31",
+  "tasks": [
+    {
+      "id": "1798751453003443161-1",
+      "title": "implement",
+      "time_span": "25m",
+      "status": "done",
+      "completed_pomos": 0,
+      "rollover_count": 0,
+      "created_at": "2026-12-31T21:10:53.003446617Z",
+      "completed_at": "2026-12-31T21:43:30.23501278Z"
+    },
+    {
+      "id": "1798751498380497169-2",
+      "title": "new task",
+      "status": "done",
+      "completed_pomos": 0,
+      "rollover_count": 0,
+      "created_at": "2026-12-31T21:11:38.380501998Z",
+      "completed_at": "2026-12-31T21:20:28.333559333Z"
+    },
+    {
+      "id": "1798751530048570181-3",
+      "title": "geaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "done",
+      "completed_pomos": 1,
+      "rollover_count": 0,
+      "created_at": "2026-12-31T21:12:10.048575791Z",
+      "completed_at": "2026-12-31T21:45:25.91521359Z"
+    },
+    {
+      "id": "1798751545688638791-4",
+      "title": "aegagae",
+      "time_span": "18:45-18:46",
+      "status": "done",
+      "completed_pomos": 0,
+      "rollover_count": 0,
+      "created_at": "2026-12-31T21:12:25.688643279Z",
+      "completed_at": "2026-12-31T21:45:26.573271244Z"
+    },
+    {
+      "id": "1798752686794844976-1",
+      "title": "ajuda fulano com nao sei o que",
+      "status": "inbox",
+      "completed_pomos": 0,
+      "rollover_count": 0,
+      "created_at": "2026-12-31T21:31:26.794849695Z"
+    }
+  ]
+}

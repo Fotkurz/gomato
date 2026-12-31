@@ -1,0 +1,6 @@
+{
+  "focus_minutes": 1,
+  "break_minutes": 5,
+  "max_today_tasks": 3,
+  "storage_path": "tasks.json"
+}

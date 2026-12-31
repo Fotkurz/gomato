@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func newTestModel(t *testing.T) (Model, string) {
@@ -281,5 +283,312 @@ func TestTimerToggleModeAndReset(t *testing.T) {
 	m.toggleTimerMode()
 	if m.timerMode != timerModeFocus || m.focusTimer.Timeout != 25*time.Minute {
 		t.Fatalf("expected FOCUS mode with 25m, got %q (%v)", m.timerMode, m.focusTimer.Timeout)
+	}
+}
+
+func TestMorningRitualTriageAndDatePersistence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	err := SaveStore(path, StoreData{
+		LastOpenedDate: "2026-12-30",
+		Tasks: []Task{
+			{ID: "1", Title: "Keep me", Status: StatusToday},
+			{ID: "2", Title: "Defer me", Status: StatusToday},
+			{ID: "3", Title: "Drop me", Status: StatusToday},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveStore failed: %v", err)
+	}
+
+	m, err := newModelWithDate(path, "2026-12-31")
+	if err != nil {
+		t.Fatalf("newModelWithDate failed: %v", err)
+	}
+	if m.Mode != modeMorningRitual {
+		t.Fatalf("expected modeMorningRitual on new day, got %v", m.Mode)
+	}
+	if len(m.ritualQueue) != 3 {
+		t.Fatalf("expected 3 tasks in ritualQueue, got %d", len(m.ritualQueue))
+	}
+
+	// 1. Keep first task
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'t'}})
+	m = next.(Model)
+	// 2. Send second task to inbox/backlog
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'b'}})
+	m = next.(Model)
+	// 3. Drop third task
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	m = next.(Model)
+
+	if m.Mode != modeNone {
+		t.Fatalf("expected modeNone after ritual completes, got %v", m.Mode)
+	}
+	if m.LastOpenedDate != "2026-12-31" {
+		t.Fatalf("expected LastOpenedDate updated to 2026-12-31, got %q", m.LastOpenedDate)
+	}
+
+	reloaded, err := newModelWithDate(path, "2026-12-31")
+	if err != nil {
+		t.Fatalf("reload failed: %v", err)
+	}
+	if reloaded.Mode != modeNone {
+		t.Fatalf("expected no ritual on same day reload, got %v", reloaded.Mode)
+	}
+	if got := len(reloaded.TodayTasks()); got != 1 {
+		t.Fatalf("expected 1 today task, got %d", got)
+	}
+	if got := len(reloaded.InboxTasks()); got != 1 || reloaded.InboxTasks()[0].RolloverCount != 1 {
+		t.Fatalf("expected 1 inbox task with RolloverCount=1, got %+v", reloaded.InboxTasks())
+	}
+}
+
+func TestMorningRitualSwapWhenTodayFull(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	err := SaveStore(path, StoreData{
+		LastOpenedDate: "2026-12-30",
+		Tasks: []Task{
+			{ID: "1", Title: "One", Status: StatusToday},
+			{ID: "2", Title: "Two", Status: StatusToday},
+			{ID: "3", Title: "Three", Status: StatusToday},
+			{ID: "4", Title: "Four", Status: StatusToday},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveStore failed: %v", err)
+	}
+
+	m, err := newModelWithDate(path, "2026-12-31")
+	if err != nil {
+		t.Fatalf("newModelWithDate failed: %v", err)
+	}
+
+	// Keep first 3 tasks.
+	for i := 0; i < 3; i++ {
+		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'t'}})
+		m = next.(Model)
+	}
+
+	// 4th task triggers swap prompt when pressing 't'.
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'t'}})
+	m = next.(Model)
+	if !m.ritualSwapping {
+		t.Fatal("expected ritualSwapping=true when TODAY already has 3 confirmed tasks")
+	}
+
+	// Confirm swap of first confirmed task ('One') to inbox.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(Model)
+
+	if m.Mode != modeNone {
+		t.Fatalf("expected ritual to finish after swap, got %v", m.Mode)
+	}
+	if got := len(m.TodayTasks()); got != 3 {
+		t.Fatalf("expected 3 today tasks after swap, got %d", got)
+	}
+	if got := len(m.InboxTasks()); got != 1 || m.InboxTasks()[0].Title != "One" {
+		t.Fatalf("expected 'One' demoted to inbox, got %+v", m.InboxTasks())
+	}
+}
+
+func TestConfigLoadSaveAndSettingsModal(t *testing.T) {
+	dir := t.TempDir()
+	tasksPath := filepath.Join(dir, "tasks.json")
+	cfgPath := filepath.Join(dir, "config.json")
+
+	// Missing config returns defaults.
+	cfg, err := LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadConfig failed: %v", err)
+	}
+	if cfg.FocusMinutes != 25 || cfg.BreakMinutes != 5 || cfg.MaxTodayTasks != 3 {
+		t.Fatalf("unexpected default config: %+v", cfg)
+	}
+
+	m, err := newModelWithOptions(tasksPath, cfgPath, "2026-12-31")
+	if err != nil {
+		t.Fatalf("newModelWithOptions failed: %v", err)
+	}
+
+	// Open settings with 's', increase focus duration to 30m, save with enter.
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m = next.(Model)
+	if m.Mode != modeSettings {
+		t.Fatalf("expected modeSettings, got %v", m.Mode)
+	}
+
+	for i := 0; i < 5; i++ {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+		m = next.(Model)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(Model)
+
+	if m.Mode != modeNone {
+		t.Fatalf("expected modeNone after saving settings, got %v", m.Mode)
+	}
+	if m.focusTimer.Timeout != 30*time.Minute {
+		t.Fatalf("expected focusTimer reset to 30m, got %v", m.focusTimer.Timeout)
+	}
+
+	reloadedCfg, err := LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadConfig after save failed: %v", err)
+	}
+	if reloadedCfg.FocusMinutes != 30 {
+		t.Fatalf("expected FocusMinutes=30 persisted, got %d", reloadedCfg.FocusMinutes)
+	}
+}
+
+func TestCommandPaletteNavigation(t *testing.T) {
+	dir := t.TempDir()
+	m, err := newModelWithOptions(filepath.Join(dir, "tasks.json"), filepath.Join(dir, "config.json"), "2026-12-31")
+	if err != nil {
+		t.Fatalf("newModelWithOptions failed: %v", err)
+	}
+
+	// Open command palette with ':'.
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{':'}})
+	m = next.(Model)
+	if m.Mode != modeCommand {
+		t.Fatalf("expected modeCommand, got %v", m.Mode)
+	}
+
+	// Type "settings" and press Enter.
+	for _, r := range "settings" {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(Model)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(Model)
+	if m.Mode != modeSettings {
+		t.Fatalf("expected modeSettings after :settings, got %v", m.Mode)
+	}
+
+	// From settings, open ':' and run "tasks" to return to main view.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{':'}})
+	m = next.(Model)
+	for _, r := range "tasks" {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(Model)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(Model)
+	if m.Mode != modeNone {
+		t.Fatalf("expected modeNone after :tasks, got %v", m.Mode)
+	}
+}
+
+func TestArchiveViewRestoreToInbox(t *testing.T) {
+	dir := t.TempDir()
+	tasksPath := filepath.Join(dir, "tasks.json")
+	err := SaveStore(tasksPath, StoreData{
+		LastOpenedDate: "2026-12-31",
+		Tasks: []Task{
+			{ID: "1", Title: "Completed task", Status: StatusDone},
+			{ID: "2", Title: "Dropped task", Status: StatusDropped},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveStore failed: %v", err)
+	}
+
+	m, err := newModelWithOptions(tasksPath, filepath.Join(dir, "config.json"), "2026-12-31")
+	if err != nil {
+		t.Fatalf("newModelWithOptions failed: %v", err)
+	}
+
+	// Open :archive via command palette.
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{':'}})
+	m = next.(Model)
+	for _, r := range "archive" {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(Model)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(Model)
+	if m.Mode != modeArchive {
+		t.Fatalf("expected modeArchive after :archive, got %v", m.Mode)
+	}
+
+	// Restore first archived task back to Inbox with 'm'.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	m = next.(Model)
+	if got := len(m.InboxTasks()); got != 1 || m.InboxTasks()[0].Title != "Completed task" {
+		t.Fatalf("expected 'Completed task' restored to Inbox, got %+v", m.InboxTasks())
+	}
+	if got := len(m.ArchivedTasks()); got != 1 {
+		t.Fatalf("expected 1 archived task remaining, got %d", got)
+	}
+
+	// Restore second archived task with Enter and return to tasks with Esc.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(Model)
+	if got := len(m.InboxTasks()); got != 2 {
+		t.Fatalf("expected 2 tasks in Inbox after restoring both, got %d", got)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(Model)
+	if m.Mode != modeNone {
+		t.Fatalf("expected modeNone after Esc, got %v", m.Mode)
+	}
+}
+
+func TestParseStartTimeAndTaskStartReminder(t *testing.T) {
+	now := time.Date(2026, 12, 31, 14, 2, 0, 0, time.Local)
+
+	if _, ok := parseStartTime("25m", now); ok {
+		t.Fatal("expected duration '25m' not to parse as clock time")
+	}
+	start, ok := parseStartTime("14:00-15:00", now)
+	if !ok {
+		t.Fatal("expected '14:00-15:00' to parse")
+	}
+	if start.Hour() != 14 || start.Minute() != 0 {
+		t.Fatalf("expected 14:00, got %v", start)
+	}
+
+	m, _ := newTestModel(t)
+	task, _ := m.AddInboxTask("Deep work block")
+	_ = m.PromoteToToday(task.ID)
+	_ = m.UpdateTask(task.ID, task.Title, "14:00-15:00")
+
+	// First check at 14:02 triggers alert command and status message.
+	cmd := m.checkTaskReminders(now)
+	if cmd == nil {
+		t.Fatal("expected alert command when scheduled start time arrives")
+	}
+	if m.StatusMsg == "" {
+		t.Fatal("expected StatusMsg to be set on reminder")
+	}
+
+	// Second check does not re-alert for the same task start.
+	m.StatusMsg = ""
+	if cmd := m.checkTaskReminders(now.Add(1 * time.Minute)); cmd != nil {
+		t.Fatal("expected no duplicate alert for already-alerted task start")
+	}
+
+	// End of time block (15:00) triggers wrap-up alert once.
+	endNow := time.Date(2026, 12, 31, 15, 0, 0, 0, time.Local)
+	if cmd := m.checkTaskReminders(endNow); cmd == nil {
+		t.Fatal("expected alert command when scheduled time block ends")
+	}
+	if cmd := m.checkTaskReminders(endNow.Add(1 * time.Minute)); cmd != nil {
+		t.Fatal("expected no duplicate alert for already-alerted task end")
+	}
+}
+
+func TestStartingPomodoroEmitsAlert(t *testing.T) {
+	m, _ := newTestModel(t)
+	task, _ := m.AddInboxTask("Write tests")
+	_ = m.PromoteToToday(task.ID)
+
+	next, cmd := m.toggleTimer()
+	m = next.(Model)
+	if !m.timerActive {
+		t.Fatal("expected timerActive=true")
+	}
+	if cmd == nil {
+		t.Fatal("expected batched timer start + alert command")
 	}
 }

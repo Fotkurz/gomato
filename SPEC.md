@@ -21,6 +21,7 @@
 | `p` | Start / pause Pomodoro timer for selected `TODAY` task |
 | `r` | Reset current timer session |
 | `b` | Toggle between Focus (25m) and Break (5m) mode |
+| `t` / `b` / `d` | Morning Ritual triage: Keep Today / Send to Inbox / Drop |
 | `Tab` | Switch active pane (`TODAY` / `INBOX`) |
 | `q` | Quit |
 
