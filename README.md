@@ -19,6 +19,8 @@ Made for my own use, making it public in case anyone else needs something like t
 - **k9s-Style Command Palette (`:`)**: Press `:` and type commands like `:settings`, `:tasks`, `:timer`, `:capture`, or `:quit` with live filtering and `Tab` autocomplete.
 - **Local JSON Persistence**: Automatically saves tasks to `./tasks.json` in the current working directory. Completed tasks (`Space`) free up their `TODAY` slot immediately while remaining in `tasks.json` for later review.
 
+<img width="1253" height="196" alt="image" src="https://github.com/user-attachments/assets/19b70300-212f-4916-b1e3-888885866c34" />
+
 ## Requirements
 
 - Go 1.27+ (or compatible Go toolchain)
