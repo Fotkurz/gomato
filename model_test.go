@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func newTestModel(t *testing.T) (Model, string) {
@@ -195,5 +197,89 @@ func TestUpdateTaskTitleAndTimeSpan(t *testing.T) {
 	}
 	if got := reloaded.InboxTasks()[0].TimeSpan; got != "" {
 		t.Fatalf("expected empty time span after clear, got %q", got)
+	}
+}
+
+func TestV01BackwardsCompatibilityDefaultsCompletedPomos(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	v01JSON := `[{"id":"1","title":"Legacy task","status":"today","created_at":"2026-12-31T10:00:00Z"}]`
+	if err := os.WriteFile(path, []byte(v01JSON), 0o644); err != nil {
+		t.Fatalf("WriteFile failed: %v", err)
+	}
+
+	m, err := NewModel(path)
+	if err != nil {
+		t.Fatalf("NewModel failed: %v", err)
+	}
+	today := m.TodayTasks()
+	if len(today) != 1 {
+		t.Fatalf("expected 1 today task, got %d", len(today))
+	}
+	if today[0].CompletedPomos != 0 {
+		t.Fatalf("expected CompletedPomos=0 for legacy v0.1 task, got %d", today[0].CompletedPomos)
+	}
+}
+
+func TestPomodoroFocusAndBreakLifecycle(t *testing.T) {
+	m, path := newTestModel(t)
+
+	task, err := m.AddInboxTask("Fix auth token bug")
+	if err != nil {
+		t.Fatalf("AddInboxTask failed: %v", err)
+	}
+	if err := m.PromoteToToday(task.ID); err != nil {
+		t.Fatalf("PromoteToToday failed: %v", err)
+	}
+
+	m.activeTaskID = task.ID
+	m.timerActive = true
+	m.timerMode = timerModeFocus
+
+	nextModel, cmd := m.handleTimerTimeout()
+	if cmd == nil {
+		t.Fatal("expected bell command on timer timeout")
+	}
+	m = nextModel.(Model)
+
+	if m.timerActive {
+		t.Fatal("expected timer to pause after focus timeout")
+	}
+	if m.timerMode != timerModeBreak {
+		t.Fatalf("expected BREAK mode after focus timeout, got %q", m.timerMode)
+	}
+	if m.focusTimer.Timeout != breakDuration {
+		t.Fatalf("expected %v break duration, got %v", breakDuration, m.focusTimer.Timeout)
+	}
+
+	reloaded, err := NewModel(path)
+	if err != nil {
+		t.Fatalf("reload failed: %v", err)
+	}
+	if got := reloaded.TodayTasks()[0].CompletedPomos; got != 1 {
+		t.Fatalf("expected CompletedPomos=1 persisted, got %d", got)
+	}
+
+	// Break timeout returns to FOCUS mode.
+	nextModel, _ = m.handleTimerTimeout()
+	m = nextModel.(Model)
+	if m.timerMode != timerModeFocus {
+		t.Fatalf("expected FOCUS mode after break timeout, got %q", m.timerMode)
+	}
+	if m.focusTimer.Timeout != focusDuration {
+		t.Fatalf("expected %v focus duration, got %v", focusDuration, m.focusTimer.Timeout)
+	}
+}
+
+func TestTimerToggleModeAndReset(t *testing.T) {
+	m, _ := newTestModel(t)
+
+	m.toggleTimerMode()
+	if m.timerMode != timerModeBreak || m.focusTimer.Timeout != 5*time.Minute {
+		t.Fatalf("expected BREAK mode with 5m, got %q (%v)", m.timerMode, m.focusTimer.Timeout)
+	}
+
+	m.toggleTimerMode()
+	if m.timerMode != timerModeFocus || m.focusTimer.Timeout != 25*time.Minute {
+		t.Fatalf("expected FOCUS mode with 25m, got %q (%v)", m.timerMode, m.focusTimer.Timeout)
 	}
 }
